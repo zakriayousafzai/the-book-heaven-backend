@@ -42,7 +42,7 @@ export const approveBook = async (req, res, next) => {
     const book = await Book.findByIdAndUpdate(
       bookId,
       { status: "allowed" },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     );
 
     if (!book) {
@@ -63,7 +63,7 @@ export const denyBook = async (req, res, next) => {
     const book = await Book.findByIdAndUpdate(
       bookId,
       { status: "denied" },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     );
 
     if (!book) {

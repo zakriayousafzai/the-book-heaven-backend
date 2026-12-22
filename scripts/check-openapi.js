@@ -5,6 +5,7 @@ import YAML from "yaml";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const specPath = path.join(root, "docs", "openapi.yaml");
+const jsonPath = path.join(root, "docs", "openapi.json");
 const document = YAML.parse(fs.readFileSync(specPath, "utf8"));
 
 const fail = (message) => {
@@ -75,6 +76,15 @@ for (const reference of references) {
     }
     target = target[segment];
   }
+}
+
+if (!fs.existsSync(jsonPath)) {
+  fail("docs/openapi.json is missing. Run `npm run docs:build`.");
+}
+
+const generated = JSON.stringify(JSON.parse(fs.readFileSync(jsonPath, "utf8")));
+if (generated !== JSON.stringify(document)) {
+  fail("docs/openapi.json is out of date. Run `npm run docs:build`.");
 }
 
 console.log(

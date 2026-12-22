@@ -8,9 +8,16 @@
   "scripts": {
     "dev": "nodemon server.js",
     "start": "node server.js",
+    "pretest": "npm run docs:build",
     "test": "node --test --test-concurrency=1",
     "test:watch": "node --test --watch --test-concurrency=1",
-    "docs:check": "node scripts/check-openapi.js"
+    "docs:build": "node scripts/build-openapi.js",
+    "docs:check": "node scripts/check-openapi.js",
+    "precf:deploy": "npm run docs:build",
+    "cf:dev": "wrangler dev",
+    "cf:deploy": "wrangler deploy",
+    "cf:dry-run": "wrangler deploy --dry-run",
+    "cf:tail": "wrangler tail"
   },
   "keywords": [
     "nodejs",
@@ -40,13 +47,16 @@
     "dotenv": "^16.4.7",
     "express": "^4.22.3",
     "helmet": "^8.3.0",
-    "mongoose": "^8.24.7",
-    "swagger-ui-express": "^5.0.1",
+    "mongoose": "^9.13.6",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
     "mongodb-memory-server": "^11.3.0",
     "nodemon": "^3.1.14",
-    "supertest": "^7.3.1"
+    "supertest": "^7.3.1",
+    "wrangler": "^4.176.1"
+  },
+  "overrides": {
+    "iconv-lite": "^0.6.3"
   }
 }

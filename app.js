@@ -2,12 +2,8 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import mongoose from "mongoose";
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { clerkMiddleware } from "@clerk/express";
-import swaggerUi from "swagger-ui-express";
-import YAML from "yaml";
+import openapiDocument from "./docs/openapi.json" with { type: "json" };
 
 import bookRouter from "./routes/book.router.js";
 import reviewRouter from "./routes/review.router.js";
@@ -19,10 +15,34 @@ import errorMiddleware from "./middleware/error.middleware.js";
 import notFoundMiddleware from "./middleware/notFound.middleware.js";
 import { corsOrigins } from "./config/env.js";
 
-const currentDirectory = path.dirname(fileURLToPath(import.meta.url));
-const openapiDocument = YAML.parse(
-  fs.readFileSync(path.join(currentDirectory, "docs", "openapi.yaml"), "utf8"),
-);
+const startedAt = Date.now();
+const swaggerUiVersion = "5.36.0";
+const swaggerUiCdn = `https://cdn.jsdelivr.net/npm/swagger-ui-dist@${swaggerUiVersion}`;
+
+// Swagger UI is loaded from a pinned CDN bundle because Workers has no
+// filesystem to serve swagger-ui-dist assets from. CSP is disabled in Helmet
+// below, so the external script and stylesheet are allowed.
+const swaggerUiHtml = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>The Book Heaven API</title>
+  <link rel="stylesheet" href="${swaggerUiCdn}/swagger-ui.css" />
+</head>
+<body>
+  <div id="swagger-ui"></div>
+  <script src="${swaggerUiCdn}/swagger-ui-bundle.js" crossorigin></script>
+  <script>
+    window.ui = SwaggerUIBundle({
+      url: "/api/docs.json",
+      dom_id: "#swagger-ui",
+      deepLinking: true,
+      persistAuthorization: true
+    });
+  </script>
+</body>
+</html>`;
 
 const databaseState = () =>
   ["disconnected", "connected", "connecting", "disconnecting"][
@@ -55,7 +75,7 @@ export const createApp = ({ withClerk = true, authMiddleware } = {}) => {
       success: true,
       status: "ok",
       database: databaseState(),
-      uptime: Math.round(process.uptime()),
+      uptime: Math.round((Date.now() - startedAt) / 1000),
       timestamp: new Date().toISOString(),
     });
   });
@@ -69,10 +89,9 @@ export const createApp = ({ withClerk = true, authMiddleware } = {}) => {
     });
   });
 
-  app.use("/api/docs", swaggerUi.serve, swaggerUi.setup(openapiDocument, {
-    customSiteTitle: "The Book Heaven API",
-    swaggerOptions: { persistAuthorization: true },
-  }));
+  app.get(["/api/docs", "/api/docs/"], (req, res) => {
+    res.type("html").send(swaggerUiHtml);
+  });
   app.get("/api/docs.json", (req, res) => res.json(openapiDocument));
 
   if (withClerk) {

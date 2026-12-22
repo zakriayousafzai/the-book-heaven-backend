@@ -1,8 +1,8 @@
-import { config } from "dotenv";
 import process from "node:process";
 
-config();
-
+// Loaded from .env by the Node entry point (server.js). On Cloudflare Workers
+// the Durable Object populates process.env from its bindings before importing
+// the app.
 const listFromEnv = (value) =>
   value
     ? value

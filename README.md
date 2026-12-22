@@ -3,13 +3,13 @@
 [![CI](https://github.com/zakriayousafzai/the-book-heaven-backend/actions/workflows/ci.yml/badge.svg)](https://github.com/zakriayousafzai/the-book-heaven-backend/actions/workflows/ci.yml)
 ![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933?logo=node.js&logoColor=white)
 ![Express](https://img.shields.io/badge/Express-4.22-000000?logo=express&logoColor=white)
-![Mongoose](https://img.shields.io/badge/Mongoose-8-880000?logo=mongoose&logoColor=white)
+![Mongoose](https://img.shields.io/badge/Mongoose-9-880000?logo=mongoose&logoColor=white)
 ![Clerk](https://img.shields.io/badge/Auth-Clerk-6C47FF)
 ![License](https://img.shields.io/badge/License-MIT-yellow.svg)
 
 The REST API behind **[The Book Heaven](https://github.com/zakriayousafzai/the-book-heaven-frontend)** — a community-run, moderated library where readers recommend books, review them, and save a personal reading list.
 
-This service owns the catalog, the moderation queue, reviews, favorites, and public profiles. It is built with **Node.js, Express, and MongoDB**, secured with **Clerk**, documented with **OpenAPI/Swagger**, covered by integration tests, and packaged for a one-command Docker start or a Render deploy.
+This service owns the catalog, the moderation queue, reviews, favorites, and public profiles. It is built with **Node.js, Express, and MongoDB**, secured with **Clerk**, documented with **OpenAPI/Swagger**, covered by integration tests, and packaged for a one-command Docker start, a Render deploy, or Cloudflare Workers.
 
 ![The Book Heaven web client showing the Community Library](docs/screenshots/home.webp)
 
@@ -71,7 +71,7 @@ flowchart TB
 | Security | Helmet headers, CORS allowlist, JSON body limits |
 | API docs | OpenAPI 3.0, Swagger UI, Postman |
 | Tests | Node's built-in test runner, Supertest, `mongodb-memory-server` |
-| Delivery | GitHub Actions, Docker, Docker Compose, Render blueprint |
+| Delivery | GitHub Actions, Docker, Docker Compose, Render blueprint, Cloudflare Workers (`wrangler.jsonc` + Durable Object) |
 
 ---
 
@@ -147,7 +147,9 @@ your frontend runs elsewhere.
 | `CORS_ORIGIN` | No | any origin | Comma-separated browser origins allowed to call the API |
 
 `.env.example` is the tracked template. `.env*` is ignored by Git except for that
-template.
+template. On Cloudflare Workers, store secrets with `npx wrangler secret put <NAME>`
+and use an untracked `.dev.vars` file for local `wrangler dev` runs (`PORT` is not
+used there).
 
 ## Scripts
 
@@ -155,9 +157,14 @@ template.
 | --- | --- |
 | `npm run dev` | Start with Nodemon and hot reload |
 | `npm start` | Start the production server (`node server.js`) |
-| `npm test` | Run the full integration suite |
+| `npm test` | Rebuild the OpenAPI JSON and run the full integration suite |
 | `npm run test:watch` | Re-run tests on file changes |
-| `npm run docs:check` | Parse `docs/openapi.yaml` and validate references |
+| `npm run docs:build` | Generate `docs/openapi.json` from `docs/openapi.yaml` |
+| `npm run docs:check` | Validate `docs/openapi.yaml` and verify `docs/openapi.json` is in sync |
+| `npm run cf:dev` | Run the Worker locally with Wrangler at `http://localhost:8787` |
+| `npm run cf:dry-run` | Bundle the Worker without deploying |
+| `npm run cf:deploy` | Rebuild the OpenAPI JSON and deploy to Cloudflare Workers |
+| `npm run cf:tail` | Stream logs from the deployed Worker |
 
 Tests use an in-memory MongoDB and injected Clerk identities, so they do **not**
 need a real database or Clerk keys.
@@ -170,10 +177,14 @@ need a real database or Clerk keys.
 | --- | --- |
 | Interactive Swagger UI | `http://localhost:5000/api/docs` |
 | OpenAPI 3.0 source | [`docs/openapi.yaml`](docs/openapi.yaml) |
+| Generated OpenAPI JSON | [`docs/openapi.json`](docs/openapi.json) (imported at runtime, served at `/api/docs.json`) |
 | Machine-readable JSON | `http://localhost:5000/api/docs.json` |
 | Postman collection | [`docs/postman/the-book-heaven.postman_collection.json`](docs/postman/the-book-heaven.postman_collection.json) |
 | Postman setup notes | [`docs/postman/README.md`](docs/postman/README.md) |
 | Deployment guide | [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) |
+
+The Swagger UI page loads the pinned `swagger-ui-dist` bundle from a CDN, so it
+works both on a Node server and on Cloudflare Workers (which has no filesystem).
 
 ## API conventions
 
@@ -482,6 +493,7 @@ only, and includes a `HEALTHCHECK` against `/health`.
 
 Deployment options covered in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md):
 
+- **Cloudflare Workers** — [`wrangler.jsonc`](wrangler.jsonc) + Durable Object (free-plan friendly)
 - **Render** — ready-made [`render.yaml`](render.yaml) blueprint with a health check
 - **Railway** — Node service + env vars
 - **Fly.io** — Docker deploy + HTTP health check
@@ -490,15 +502,51 @@ Deployment options covered in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md):
 The API is stateless and can scale horizontally. MongoDB Atlas handles persistence
 and backups.
 
+### Cloudflare Workers
+
+The API runs on Cloudflare Workers through `worker.js`. The Express app lives
+inside one named Durable Object so a single Mongoose connection stays open between
+requests; the Worker entry point forwards every request to it with
+`handleAsNodeRequest` from `cloudflare:node`.
+
+```bash
+npx wrangler login
+npx wrangler secret put DB_URI
+npx wrangler secret put CLERK_PUBLISHABLE_KEY
+npx wrangler secret put CLERK_SECRET_KEY
+npx wrangler secret put CORS_ORIGIN
+npm run cf:deploy
+```
+
+For local Worker development, put the same values in an untracked `.dev.vars`
+file (plus `NODE_ENV=production` if you want production error messages) and run
+`npm run cf:dev`, which serves the API at `http://localhost:8787`.
+
+Notes:
+
+- Set `LOCATION_HINT` in `wrangler.jsonc` (for example `enam`, `weur`, `apac`)
+  to create the Durable Object near your MongoDB Atlas region. The hint only
+  applies when the Durable Object is first created.
+- Allow `0.0.0.0/0` in Atlas network access: Workers do not have fixed egress IPs.
+- The Worker runs the Node.js HTTP server in a Durable Object, so all requests
+  execute in that object's region rather than at the edge. One Durable Object
+  handles roughly 1,000 requests/second, which is ample for this API.
+- The free Workers plan allows 100,000 requests/day and 10 ms CPU per invocation.
+  If CPU usage (Mongoose queries, Clerk token verification) approaches that,
+  upgrade to Workers Paid ($5/month); no code changes are needed.
+- The Durable Object can be evicted after a short idle period; the next request
+  reconnects to Atlas, adding a little latency once.
+
 ## Project structure
 
 ```text
 the-book-heaven-backend/
 ├── app.js                       # Express app factory: middleware, routes, docs
-├── server.js                    # DB connect, listen, graceful shutdown
+├── server.js                    # Node entry: dotenv, DB connect, listen, shutdown
+├── worker.js                    # Cloudflare Workers entry: Durable Object + http bridge
 ├── config/
 │   ├── db.js                    # Mongoose connection + disconnect
-│   └── env.js                   # dotenv loading, port, CORS origins
+│   └── env.js                   # Process env, port, CORS origins
 ├── controllers/
 │   ├── admin.controller.js      # Moderation queue, approve, deny
 │   ├── book.controller.js       # Catalog, recommendations, ownership checks
@@ -529,9 +577,12 @@ the-book-heaven-backend/
 ├── docs/
 │   ├── DEPLOYMENT.md
 │   ├── openapi.yaml
+│   ├── openapi.json             # Generated from openapi.yaml by docs:build
 │   ├── postman/
 │   └── screenshots/home.webp
-├── scripts/check-openapi.js     # CI docs validation
+├── scripts/
+│   ├── build-openapi.js         # YAML -> JSON for runtime import
+│   └── check-openapi.js         # CI docs validation
 ├── tests/
 │   ├── helpers/
 │   ├── health.test.js
@@ -548,6 +599,7 @@ the-book-heaven-backend/
 ├── Dockerfile
 ├── docker-compose.yml
 ├── render.yaml
+├── wrangler.jsonc               # Cloudflare Workers + Durable Object config
 ├── LICENSE
 └── package.json
 ```

@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "the-book-heaven-api",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "vars": {
+    "NODE_ENV": "production"
+    // Optional: create the Durable Object near your MongoDB Atlas region.
+    // Hints: wnam, enam, sam, weur, eeur, apac, oc, afr, me
+    // "LOCATION_HINT": "enam"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "API_SERVER",
+        "class_name": "BookHeavenApi"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["BookHeavenApi"]
+    }
+  ]
+}

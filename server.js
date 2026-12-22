@@ -1,3 +1,4 @@
+import "dotenv/config";
 import app from "./app.js";
 import connectToDatabase, { disconnectFromDatabase } from "./config/db.js";
 import { PORT } from "./config/env.js";

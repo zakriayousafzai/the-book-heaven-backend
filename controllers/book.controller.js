@@ -90,7 +90,7 @@ export const addBook = async (req, res, next) => {
         $setOnInsert: { userId, username: userName },
         $addToSet: { recommendedBooks: newBook._id },
       },
-      { new: true, upsert: true, setDefaultsOnInsert: true },
+      { returnDocument: "after", upsert: true, setDefaultsOnInsert: true },
     );
 
     res.status(201).json(newBook);

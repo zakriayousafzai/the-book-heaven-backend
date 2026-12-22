@@ -96,7 +96,7 @@ export const addFavorite = async (req, res, next) => {
         $addToSet: { favoriteBooks: book._id },
         $setOnInsert: { userId, username: userName },
       },
-      { new: true, upsert: true, setDefaultsOnInsert: true },
+      { returnDocument: "after", upsert: true, setDefaultsOnInsert: true },
     ).populate("favoriteBooks");
 
     res.status(201).json((profile.favoriteBooks || []).filter(Boolean));
@@ -115,7 +115,7 @@ export const deleteFavorite = async (req, res, next) => {
     const profile = await Profile.findOneAndUpdate(
       { userId },
       { $pull: { favoriteBooks: bookId } },
-      { new: true },
+      { returnDocument: "after" },
     ).populate("favoriteBooks");
 
     if (!profile) {
